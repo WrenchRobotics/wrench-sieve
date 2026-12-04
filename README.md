@@ -26,6 +26,11 @@ Sieve 0.1.0.dev0  ·  LeRobotDataset v3.0  ·  20 episodes  ·  6 checks
 pip install -e ".[dev]"
 ```
 
+For containerized development, open the repository in VS Code and select
+**Dev Containers: Reopen in Container**. The container installs the development
+dependencies and Claude Code extension automatically. Open Claude Code in VS Code
+and sign in to use it.
+
 ## Usage
 
 ```
