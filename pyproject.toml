@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wrench_sieve"
+version = "0.1.0.dev0"
+description = "Health checks for robot manipulation datasets before they reach the Hugging Face Hub."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Wrench Robotics" }]
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "pyarrow>=14",
+    "av>=12",
+    "mcap>=1.1",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+push = ["huggingface_hub>=0.25"]
+dev = ["pytest>=8", "pillow>=10"]
+
+[project.scripts]
+sieve = "wrench_sieve.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
