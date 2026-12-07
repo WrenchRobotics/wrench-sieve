@@ -8,3 +8,7 @@ dist/
 demo/
 # Reports written next to datasets
 .sieve/
+
+# Coverage
+.coverage
+coverage.xml

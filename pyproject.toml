@@ -21,7 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 push = ["huggingface_hub>=0.25"]
-dev = ["pytest>=8", "pillow>=10"]
+dev = ["pytest>=8", "pytest-cov>=5", "pillow>=10"]
 
 [project.scripts]
 sieve = "wrench_sieve.cli:main"
