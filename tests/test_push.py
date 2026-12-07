@@ -16,7 +16,7 @@ from wrench_sieve.loaders import load_dataset
 from wrench_sieve.runner import run_checks
 from wrench_sieve.upload import CARD_END, CARD_START, splice_health_section
 
-BAD = [4, 7, 9, 12]
+BAD = [4, 7, 9, 12, 18]  # 15 needs the URDF
 
 
 class FakeHub:
@@ -73,7 +73,7 @@ def test_block_policy_uploads_nothing(broken):
     hub = FakeHub()
     result = push(broken, "org/demo", api=hub)
     assert not result.uploaded
-    assert "4 of 20 episodes have errors" in result.blocked_reason
+    assert "5 of 20 episodes have errors" in result.blocked_reason
     assert hub.calls == []
 
 
@@ -88,29 +88,37 @@ def test_exclude_uploads_a_clean_reindexed_copy(broken):
     assert ("create_tag", {"tag": "v3.0", "revision": None, "repo_type": "dataset", "exist_ok": True}) in hub.calls
 
     info = json.loads(hub.files["meta/info.json"])
-    assert info["total_episodes"] == 16 and info["splits"] == {"train": "0:16"}
+    assert info["total_episodes"] == 15 and info["splits"] == {"train": "0:15"}
     stats = json.loads(hub.files["meta/stats.json"])
     assert np.isfinite(stats["observation.state"]["mean"]).all()  # the NaN episode is gone
 
     report = json.loads(hub.files["sieve_report.json"])
     assert report["upload"]["excluded_episodes"] == BAD
     card = hub.files["README.md"].decode()
-    assert "| Episodes excluded | 4 (4, 7, 9, 12) |" in card and "LeRobot" in card
+    assert "| Episodes excluded | 5 (4, 7, 9, 12, 18) |" in card and "LeRobot" in card
+    assert "| Checks skipped | `joint_limits` (no URDF or joint limits given) |" in card
 
     # The staged copy is itself a healthy dataset: every check passes on it.
     config = Config()
     recheck = run_checks(load_dataset(result.staging, config=config), config, jobs=2)
-    assert recheck.findings == [] and len(recheck.episodes) == 16
+    assert recheck.findings == [] and len(recheck.episodes) == 15
     data = pd.read_parquet(result.staging / "data/chunk-000/file-000.parquet")
     assert (data["index"].to_numpy() == np.arange(len(data))).all()
     assert info["total_frames"] == len(data)
+
+
+def test_exclude_with_urdf_drops_all_six_faults(demo, broken):
+    config = Config()
+    config.robot["urdf"] = str(demo / "robot.urdf")
+    result = push(broken, "org/demo", "exclude", config=config, api=FakeHub())
+    assert result.uploaded and result.excluded == [4, 7, 9, 12, 15, 18]
 
 
 def test_warn_uploads_everything(broken):
     hub = FakeHub()
     result = push(broken, "org/demo", "warn", api=hub)
     assert result.uploaded and result.excluded == [] and result.episodes_uploaded == 20
-    assert "| Episodes with errors (uploaded) | 4 (4, 7, 9, 12) |" in hub.files["README.md"].decode()
+    assert "| Episodes with errors (uploaded) | 5 (4, 7, 9, 12, 18) |" in hub.files["README.md"].decode()
     assert json.loads(hub.files["meta/info.json"])["total_episodes"] == 20
 
 
@@ -182,5 +190,5 @@ def test_cli_push_exit_codes(broken, capsys):
     out = capsys.readouterr().out
     assert "Upload blocked" in out and "--policy exclude" in out
     assert main(["push", str(broken), "--repo", "org/demo", "--policy", "exclude", "--dry-run", "--quiet"]) == 0
-    assert "Dry run: would upload 16 episodes" in capsys.readouterr().out
+    assert "Dry run: would upload 15 episodes" in capsys.readouterr().out
     assert main(["push", str(broken), "--repo", "not-a-repo"]) == 2

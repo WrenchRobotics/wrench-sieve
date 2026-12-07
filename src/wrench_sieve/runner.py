@@ -6,7 +6,7 @@ import os
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from .checks import REGISTRY, Check
+from .checks import REGISTRY, Check, CheckSkipped
 from .config import Config
 from .model import Dataset, Episode, Finding, Severity
 from .report import Report
@@ -33,14 +33,19 @@ def _crash(check: Check, exc: BaseException, episode: int | None = None) -> Find
 
 
 def run_checks(dataset: Dataset, config: Config, jobs: int | None = None) -> Report:
+    """Run ``run_dataset`` for every check, then each episode in parallel, then ``finish``."""
     checks = build_checks(config)
     findings: list[Finding] = []
+    skipped: dict[str, str] = {}
 
     for check in checks:
         try:
             findings += check.run_dataset(dataset, config.check(check.id))
+        except CheckSkipped as exc:
+            skipped[check.id] = str(exc)
         except Exception as exc:  # a broken check must not hide the others
             findings.append(_crash(check, exc))
+    checks = [c for c in checks if c.id not in skipped]
 
     def check_episode(idx: int) -> list[Finding]:
         try:
@@ -60,4 +65,14 @@ def run_checks(dataset: Dataset, config: Config, jobs: int | None = None) -> Rep
         for result in pool.map(check_episode, dataset.episode_ids):
             findings += result
 
-    return Report.build(dataset, [c.id for c in checks], findings, config_hash=config.fingerprint())
+    for check in checks:
+        try:
+            findings += check.finish(dataset, config.check(check.id))
+        except CheckSkipped as exc:
+            skipped[check.id] = str(exc)
+            findings = [f for f in findings if f.check != check.id]
+        except Exception as exc:
+            findings.append(_crash(check, exc))
+
+    ran = [c.id for c in checks if c.id not in skipped]
+    return Report.build(dataset, ran, findings, config_hash=config.fingerprint(), skipped=skipped)

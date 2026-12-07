@@ -13,13 +13,14 @@ from wrench_sieve.model import Severity
 from wrench_sieve.report import Report
 from wrench_sieve.runner import run_checks
 
-# Faults the core checks (milestone 3) must catch. Episodes 15 and 18 belong to
-# the robot checks planned for milestone 6.
+# Faults caught as errors without a URDF. Episode 15 (joint limits) needs the
+# URDF; see test_robot.py.
 EXPECTED = {
     4: "frozen_stream",
     7: "invalid_values",
     9: "timestamps",
     12: "video_alignment",
+    18: "action_spikes",
 }
 
 

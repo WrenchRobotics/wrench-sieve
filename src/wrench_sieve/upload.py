@@ -308,6 +308,8 @@ def health_section(report: Report, subset: Subset, policy: str) -> str:
         ("Upload policy", f"`{policy}`"),
         ("Checks run", ", ".join(f"`{c}`" for c in report.checks)),
     ]
+    if report.skipped:
+        rows.append(("Checks skipped", ", ".join(f"`{c}` ({why.split(' (')[0]})" for c, why in report.skipped.items())))
     lines = [
         CARD_START,
         "## Dataset health",

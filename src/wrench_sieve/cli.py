@@ -21,6 +21,8 @@ def _load_config(args: argparse.Namespace, path: Path) -> Config:
     config = Config.load(args.config, path if path.is_dir() else None)
     if args.replay_url:
         config.data["report"]["replay_url"] = args.replay_url
+    if args.urdf:
+        config.robot["urdf"] = str(Path(args.urdf).resolve())
     if config.report["replay_url"]:
         validate_replay_url(config.report["replay_url"])
     return config
@@ -126,6 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("path", help="LeRobot v3.0 dataset folder, a folder of .mcap files, or one .mcap file")
     check.add_argument("--format", choices=["auto", "lerobot", "mcap"], default="auto")
     check.add_argument("--config", help="sieve.toml (default: sieve.toml inside the dataset, if present)")
+    check.add_argument("--urdf", help="robot URDF, for joint limits; overrides [robot] urdf")
     check.add_argument("--report-dir", help="where to write report.json (default: <dataset>/.sieve)")
     check.add_argument("--fail-on", choices=["error", "warning"], default="error")
     check.add_argument("--jobs", type=int, default=None, help="episodes checked in parallel")
@@ -147,6 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
     push.add_argument("--private", action="store_true", help="create the repo as private (only applies to a new repo)")
     push.add_argument("--config", help="sieve.toml (default: sieve.toml inside the dataset, if present)")
     push.add_argument("--format", choices=["auto", "lerobot", "mcap"], default="auto")
+    push.add_argument("--urdf", help="robot URDF, for joint limits; overrides [robot] urdf")
     push.add_argument("--fail-on", choices=["error", "warning"], default="error")
     push.add_argument("--report-dir", help="where reports and the upload staging folder go (default: <dataset>/.sieve)")
     push.add_argument("--replay-url", help="link findings in report.html to Replay")

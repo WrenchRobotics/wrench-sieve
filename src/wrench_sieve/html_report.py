@@ -133,6 +133,13 @@ def render_html(report: "Report", replay_url: str | None = None, replay_dataset:
             f'<td class="num">{errs or ""}</td><td class="num">{warns or ""}</td><td class="num">{eps or ""}</td></tr>'
         )
 
+    for check, reason in report.skipped.items():
+        check_rows.append(
+            f'<tr><td><code>{_e(check)}</code></td>'
+            f'<td><span class="pill skipped">skipped</span></td>'
+            f'<td colspan="3" class="muted">{_e(reason)}</td></tr>'
+        )
+
     # ---- episode table
     episode_rows = []
     for ep in report.episodes:
@@ -227,6 +234,7 @@ _PAGE = """<!DOCTYPE html>
   .pill.error {{ color: var(--err); background: var(--err-bg); }}
   .pill.warning {{ color: var(--warn); background: var(--warn-bg); }}
   .pill.passed, .pill.info {{ color: var(--ok); background: var(--ok-bg); }}
+  .pill.skipped {{ color: var(--muted); background: transparent; border: 1px solid var(--line); }}
   h1 .pill {{ font-size: 13px; padding: 2px 10px; }}
   .findings {{ list-style: none; margin: 0; padding: 0; }}
   .findings.block {{ background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }}

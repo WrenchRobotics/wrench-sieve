@@ -12,7 +12,7 @@ import datetime as dt
 import hashlib
 import json
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import __version__
@@ -51,9 +51,18 @@ class Report:
     sieve_version: str
     fingerprint: str
     config_hash: str | None = None
+    # Checks that could not run on this dataset, with the reason (e.g. no URDF).
+    skipped: dict[str, str] = field(default_factory=dict)
 
     @classmethod
-    def build(cls, ds: Dataset, checks: list[str], findings: list[Finding], config_hash: str | None = None) -> "Report":
+    def build(
+        cls,
+        ds: Dataset,
+        checks: list[str],
+        findings: list[Finding],
+        config_hash: str | None = None,
+        skipped: dict[str, str] | None = None,
+    ) -> "Report":
         order = {"error": 0, "warning": 1, "info": 2}
         findings = sorted(
             findings,
@@ -71,6 +80,7 @@ class Report:
             sieve_version=__version__,
             fingerprint=fingerprint(ds.root),
             config_hash=config_hash,
+            skipped=dict(skipped or {}),
         )
 
     # ----------------------------------------------------------------- queries
@@ -100,6 +110,7 @@ class Report:
             "fingerprint": self.fingerprint,
             "config_hash": self.config_hash,
             "checks": self.checks,
+            "skipped": self.skipped,
             "summary": {
                 "episodes": len(self.episodes),
                 "episodes_with_errors": len(failing),
@@ -131,6 +142,7 @@ class Report:
             sieve_version=d["sieve_version"],
             fingerprint=d["fingerprint"],
             config_hash=d.get("config_hash"),
+            skipped=d.get("skipped") or {},
         )
 
     def write_html(self, path: Path, replay_url: str | None = None, replay_dataset: str | None = None) -> Path:
@@ -176,4 +188,8 @@ class Report:
                 lines.append(f"    {mark} {where:>8}  {f.message}")
             if len(items) > 8:
                 lines.append(f"      … {len(items) - 8} more in report.json")
+        if self.skipped:
+            lines.append("")
+            for check, reason in self.skipped.items():
+                lines.append(c("2", f"  – {check} skipped: {reason}"))
         return "\n".join(lines)
