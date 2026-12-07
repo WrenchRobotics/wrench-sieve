@@ -1,6 +1,9 @@
 {
   "name": "Sieve",
   "image": "mcr.microsoft.com/devcontainers/python:3.11",
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
   "postCreateCommand": "python -m pip install --user -e '.[dev]'",
   "customizations": {
     "vscode": {

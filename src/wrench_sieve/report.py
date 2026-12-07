@@ -1,8 +1,9 @@
-"""Reports: ``report.json`` for tools, a terminal summary for people.
+"""Reports: ``report.json`` for tools, ``report.html`` and a terminal summary for people.
 
 ``report.json`` is the contract other tools read, including ``sieve push``. Its
-``fingerprint`` identifies the exact dataset files that were checked, so a
-report can be reused only when nothing has changed since.
+``fingerprint`` identifies the exact dataset files that were checked and its
+``config_hash`` the settings they were checked with, so a report can be reused
+only when neither has changed since.
 """
 
 from __future__ import annotations
@@ -27,7 +28,9 @@ def fingerprint(root: Path) -> str:
     h = hashlib.sha256()
     paths = [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.is_file())
     for p in paths:
-        if p.name in REPORT_FILES or ".cache" in p.parts:
+        rel_parts = p.parts if root.is_file() else p.relative_to(root).parts
+        # Hidden folders hold Sieve's own output (.sieve/), caches and VCS data.
+        if p.name in REPORT_FILES or any(part.startswith(".") for part in rel_parts):
             continue
         st = p.stat()
         rel = p.name if root.is_file() else str(p.relative_to(root))
@@ -47,9 +50,10 @@ class Report:
     created_at: str
     sieve_version: str
     fingerprint: str
+    config_hash: str | None = None
 
     @classmethod
-    def build(cls, ds: Dataset, checks: list[str], findings: list[Finding]) -> "Report":
+    def build(cls, ds: Dataset, checks: list[str], findings: list[Finding], config_hash: str | None = None) -> "Report":
         order = {"error": 0, "warning": 1, "info": 2}
         findings = sorted(
             findings,
@@ -66,6 +70,7 @@ class Report:
             created_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
             sieve_version=__version__,
             fingerprint=fingerprint(ds.root),
+            config_hash=config_hash,
         )
 
     # ----------------------------------------------------------------- queries
@@ -93,6 +98,7 @@ class Report:
             "robot_type": self.robot_type,
             "fps": self.fps,
             "fingerprint": self.fingerprint,
+            "config_hash": self.config_hash,
             "checks": self.checks,
             "summary": {
                 "episodes": len(self.episodes),
@@ -100,6 +106,7 @@ class Report:
                 "errors": self.count(Severity.ERROR),
                 "warnings": self.count(Severity.WARNING),
             },
+            "episodes": self.episodes,
             "findings": [f.to_dict() for f in self.findings],
         }
 
@@ -117,13 +124,22 @@ class Report:
             format=d["format"],
             robot_type=d.get("robot_type"),
             fps=d.get("fps"),
-            episodes=list(range(d["summary"]["episodes"])),
+            episodes=list(d.get("episodes") or range(d["summary"]["episodes"])),
             checks=d["checks"],
             findings=[Finding.from_dict(f) for f in d["findings"]],
             created_at=d["created_at"],
             sieve_version=d["sieve_version"],
             fingerprint=d["fingerprint"],
+            config_hash=d.get("config_hash"),
         )
+
+    def write_html(self, path: Path, replay_url: str | None = None, replay_dataset: str | None = None) -> Path:
+        from .html_report import render_html
+
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(render_html(self, replay_url, replay_dataset), encoding="utf-8")
+        return path
 
     def render_text(self, color: bool = False) -> str:
         def c(code: str, s: str) -> str:
