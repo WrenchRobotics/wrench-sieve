@@ -17,12 +17,17 @@ Example ``sieve.toml``::
     camera_topics = ["/camera/head"]
 
     [report]
-    replay_url = "https://app.wrenchrobotics.com/replay?dataset={dataset}&ep={episode}&t={t}"
+    # Link each finding in report.html to Replay. Placeholders: {dataset},
+    # {episode}, {t}, {t_end}, {check}, {stream}. Values are URL-encoded.
+    replay_url = "https://replay.example.com/?dataset={dataset}&episode={episode}&t={t}"
+    replay_dataset = "my-dataset"   # {dataset}; defaults to the dataset folder name
 """
 
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -58,7 +63,7 @@ DEFAULTS: dict = {
         "camera_topics": [],
         "fps": None,
     },
-    "report": {"replay_url": None},
+    "report": {"replay_url": None, "replay_dataset": None},
 }
 
 
@@ -90,6 +95,11 @@ class Config:
         with open(candidate, "rb") as fh:
             user = tomllib.load(fh)
         return cls(data=_deep_merge(DEFAULTS, user), path=candidate)
+
+    def fingerprint(self) -> str:
+        """Hash of the settings that change findings (not report presentation)."""
+        relevant = {k: v for k, v in self.data.items() if k != "report"}
+        return hashlib.sha256(json.dumps(relevant, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
     def check(self, check_id: str) -> dict:
         return self.data["checks"].get(check_id, {})

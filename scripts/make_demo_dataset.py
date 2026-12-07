@@ -179,6 +179,8 @@ def write_lerobot(root: Path, episodes: list[EpisodeData]) -> None:
                 f"videos/{CAMERA}/to_timestamp": video_frames / FPS,
                 "meta/episodes/chunk_index": 0,
                 "meta/episodes/file_index": 0,
+                **episode_stats("observation.state", ep.state),
+                **episode_stats("action", ep.action),
             })
             global_index += n
         for packet in vs.encode():
@@ -231,6 +233,25 @@ def write_lerobot(root: Path, episodes: list[EpisodeData]) -> None:
         },
     }
     (root / "meta" / "info.json").write_text(json.dumps(info, indent=2) + "\n")
+    # Plain mean/std, as LeRobot computes them: a NaN in one episode poisons the dataset stats.
+    stats = {
+        key: {k.rsplit("/", 1)[1]: v for k, v in episode_stats(key, np.concatenate([getattr(e, attr) for e in episodes])).items()}
+        for key, attr in (("observation.state", "state"), ("action", "action"))
+    }
+    stats = {k: {s: np.asarray(v).tolist() for s, v in d.items()} for k, d in stats.items()}
+    (root / "meta" / "stats.json").write_text(json.dumps(stats, indent=2) + "\n")
+
+
+def episode_stats(key: str, values: np.ndarray) -> dict:
+    """LeRobot v3.0 per-episode stats columns: stats/<feature>/<min|max|mean|std|count>."""
+    v = values.astype(np.float64)
+    return {
+        f"stats/{key}/min": v.min(axis=0),
+        f"stats/{key}/max": v.max(axis=0),
+        f"stats/{key}/mean": v.mean(axis=0),
+        f"stats/{key}/std": v.std(axis=0),
+        f"stats/{key}/count": np.asarray([len(v)]),
+    }
 
 
 # --------------------------------------------------------------------------- MCAP writer

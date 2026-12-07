@@ -2,7 +2,7 @@
 
 Health checks for robot manipulation datasets, by [Wrench Robotics](https://wrenchrobotics.com).
 
-Sieve finds corrupted, misaligned and broken episodes in a dataset before it reaches the Hugging Face Hub. It reads **LeRobotDataset v3.0** and raw **MCAP** recordings.
+Sieve finds corrupted, misaligned and broken episodes in a dataset before it reaches the Hugging Face Hub. It reads **LeRobotDataset v3.0** and raw **MCAP** recordings. `sieve check` writes a report; `sieve push` runs the same checks and uploads only what passes.
 
 ```
 $ sieve check demo/broken
@@ -23,8 +23,10 @@ Sieve 0.1.0.dev0  ·  LeRobotDataset v3.0  ·  20 episodes  ·  6 checks
 ## Install
 
 ```
-pip install -e ".[dev]"
+pip install -e ".[push,dev]"
 ```
+
+The `push` extra adds `huggingface_hub`, which `sieve push` needs.
 
 For containerized development, open the repository in VS Code and select
 **Dev Containers: Reopen in Container**. The container installs the development
@@ -33,16 +35,70 @@ and sign in to use it.
 
 ## Usage
 
+### `sieve check`
+
 ```
 sieve check PATH [--format auto|lerobot|mcap] [--config sieve.toml]
                  [--report-dir DIR] [--fail-on error|warning] [--jobs N]
+                 [--replay-url TEMPLATE]
 ```
 
-`PATH` is a LeRobot v3.0 dataset folder, a folder of `.mcap` files (one per episode), or one `.mcap` file. Sieve writes `report.json` to `<PATH>/.sieve/` unless `--report-dir` is given.
+`PATH` is a LeRobot v3.0 dataset folder, a folder of `.mcap` files (one per episode), or one `.mcap` file. Sieve writes two reports to `<PATH>/.sieve/` unless `--report-dir` is given:
+
+- `report.html`: one self-contained page with a summary, a per-check tally and every episode with its findings. Open it in a browser or attach it to a ticket.
+- `report.json`: one entry per finding (check, severity, episode, time range, message) for other tools, including `sieve push`.
 
 Exit codes: `0` passed, `1` findings at or above `--fail-on`, `2` Sieve could not run.
 
-`sieve push` (check, then upload to the Hub) is not built yet.
+**Links to Replay.** Set a URL template, and each finding in `report.html` links to that moment in Replay. The flagged episode's number links to its first finding:
+
+```toml
+[report]
+replay_url = "https://replay.example.com/?dataset={dataset}&episode={episode}&t={t}"
+replay_dataset = "pick-cube"   # fills {dataset}; defaults to the dataset folder name
+```
+
+Placeholders: `{dataset}`, `{episode}`, `{t}` (start, seconds), `{t_end}`, `{check}`, `{stream}`. Values are URL-encoded. `--replay-url` overrides the config for one run.
+
+### `sieve push`
+
+```
+sieve push PATH --repo ORG/NAME [--policy block|exclude|warn]
+                [--revision BRANCH] [--private] [--config sieve.toml]
+                [--fail-on error|warning] [--report-dir DIR] [--dry-run]
+```
+
+`sieve push` checks the dataset, applies a policy, and only then uploads it to a Hugging Face dataset repo.
+
+| Policy | When findings meet `--fail-on` (default: errors) |
+| --- | --- |
+| `block` (default) | Prints the findings and uploads nothing. |
+| `exclude` | Uploads a re-indexed copy without the flagged episodes. Dataset-level findings still block. |
+| `warn` | Uploads everything, with the report attached. |
+
+Every upload also includes `sieve_report.json` and a **Dataset health** section in the dataset card (`README.md`): episodes checked, passed and excluded, the policy and the checks run. If the dataset or the Hub repo already has a card, Sieve keeps its text and adds or replaces only that section.
+
+How it works:
+
+- **Login.** It uses your own Hugging Face login (`hf auth login` or `HF_TOKEN`). Sieve never stores the token.
+- **Report reuse.** If `.sieve/report.json` was written for the same files, settings and Sieve version, push reuses it instead of checking again.
+- **What `exclude` rewrites.** The upload is staged in `.sieve/upload/`. Files Sieve doesn't change are linked to the originals, not copied. For LeRobot it rewrites the data and episode-metadata parquet files (episodes renumbered from 0, `index` kept contiguous), `info.json`, and `stats.json` (recomputed from the kept episodes). It then re-runs the schema check on the copy before uploading. `sieve_report.json` maps old episode numbers to new ones.
+- **Video in `exclude`.** MP4 files hold many episodes, and cutting them means re-encoding, so they are uploaded unchanged. Frames of excluded episodes stay in the files, but no episode points to them.
+- **MCAP.** For MCAP, `exclude` simply leaves out the flagged `.mcap` files.
+- **What a LeRobot upload replaces.** It replaces `data/`, `meta/` and `videos/` in the repo, so files left over from an earlier push can't corrupt the dataset. It also moves the `v3.0` tag to the new commit, because LeRobot loads the revision with that tag.
+- **Dry runs.** `--dry-run` checks and stages the upload but sends nothing.
+
+Exit codes: `0` uploaded (or dry run), `1` blocked by findings, `2` Sieve could not run (bad arguments, not logged in, Hub error).
+
+From Python, for example at the end of a recording script:
+
+```python
+from wrench_sieve import push
+
+result = push("./dataset", "my-org/pick-cube", policy="exclude")
+if not result.uploaded:
+    print(result.blocked_reason)
+```
 
 ## Checks
 

@@ -60,4 +60,4 @@ def run_checks(dataset: Dataset, config: Config, jobs: int | None = None) -> Rep
         for result in pool.map(check_episode, dataset.episode_ids):
             findings += result
 
-    return Report.build(dataset, [c.id for c in checks], findings)
+    return Report.build(dataset, [c.id for c in checks], findings, config_hash=config.fingerprint())
