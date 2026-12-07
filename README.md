@@ -1,5 +1,7 @@
 # Sieve
 
+[![codecov](https://codecov.io/gh/WrenchRobotics/wrench-sieve/graph/badge.svg?branch=main)](https://codecov.io/gh/WrenchRobotics/wrench-sieve)
+
 Health checks for robot manipulation datasets, by [Wrench Robotics](https://wrenchrobotics.com).
 
 Sieve finds corrupted, misaligned and broken episodes in a dataset before it reaches the Hugging Face Hub. It reads **LeRobotDataset v3.0** and raw **MCAP** recordings. `sieve check` writes a report; `sieve push` runs the same checks and uploads only what passes.
