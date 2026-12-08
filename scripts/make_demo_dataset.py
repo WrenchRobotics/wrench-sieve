@@ -6,6 +6,7 @@ Writes three folders under OUT (default ``demo/``):
 * ``clean/``        a LeRobotDataset v3.0 of 20 simulated episodes that passes every check
 * ``broken/``       the same dataset with six faults injected (table below)
 * ``broken_mcap/``  the broken episodes as raw MCAP recordings, one file per episode
+* ``robot.urdf``    the simulated arm's joints and limits, for the joint-limit check
 
 | Episode | Fault                                   | Caught by        |
 |---------|-----------------------------------------|------------------|
@@ -13,12 +14,15 @@ Writes three folders under OUT (default ``demo/``):
 | 7       | NaN in one joint of the state           | invalid_values   |
 | 9       | 0.5 s gap in timestamps                 | timestamps       |
 | 12      | video ends 30 frames before the data    | video_alignment  |
-| 15      | elbow commanded past its joint limit    | joint_limits (planned, milestone 6) |
-| 18      | one-step jump in the gripper action     | action_spikes (planned, milestone 6) |
+| 15      | elbow commanded past its joint limit    | joint_limits     |
+| 18      | one-step jump in the gripper action     | action_spikes    |
 
 The data are synthetic: a bimanual arm with 7 joints and a gripper per side,
 filmed by a 96x96 head camera that renders the arm's pose as coloured blobs.
 Everything is seeded, so runs are reproducible.
+
+Joint limits need the URDF: ``sieve check demo/broken --urdf demo/robot.urdf``.
+The MCAP folder's ``sieve.toml`` points at it already.
 
 Usage: python scripts/make_demo_dataset.py [--out demo] [--episodes 20]
 """
@@ -291,8 +295,30 @@ def write_mcap(root: Path, episodes: list[EpisodeData]) -> None:
                     w.add_message(ch_cam, log_time=ns, publish_time=ns, data=json.dumps(msg).encode())
             w.finish()
     (root / "sieve.toml").write_text(
+        '[robot]\nurdf = "../robot.urdf"\n\n'
         '[mcap]\nstate_topic = "/joint_states"\naction_topic = "/action"\ncamera_topics = ["/camera/head"]\nfps = 30\n'
     )
+
+
+# --------------------------------------------------------------------------- URDF
+def write_urdf(path: Path) -> None:
+    """A chain of links per arm: revolute joints within +/-JOINT_LIMIT, a 0..1 prismatic gripper."""
+    lines = ['<?xml version="1.0"?>', '<robot name="sim_bimanual_7dof">', '  <link name="base"/>']
+    for side in ("left", "right"):
+        parent = "base"
+        for j in [f"joint{i}" for i in range(1, 8)] + ["gripper"]:
+            name, child = f"{side}_{j}", f"{side}_{j}_link"
+            kind, lo, hi = ("prismatic", 0.0, 1.0) if j == "gripper" else ("revolute", -JOINT_LIMIT, JOINT_LIMIT)
+            lines += [
+                f'  <link name="{child}"/>',
+                f'  <joint name="{name}" type="{kind}">',
+                f'    <parent link="{parent}"/><child link="{child}"/><axis xyz="0 0 1"/>',
+                f'    <limit lower="{lo}" upper="{hi}" effort="10" velocity="3"/>',
+                "  </joint>",
+            ]
+            parent = child
+    lines.append("</robot>")
+    path.write_text("\n".join(lines) + "\n")
 
 
 # --------------------------------------------------------------------------- main
@@ -305,6 +331,8 @@ def main() -> None:
     args = parser.parse_args()
     out = Path(args.out)
 
+    out.mkdir(parents=True, exist_ok=True)
+    write_urdf(out / "robot.urdf")
     rng = np.random.default_rng(args.seed)
     clean = [simulate(i, rng) for i in range(args.episodes)]
     write_lerobot(out / "clean", clean)
@@ -320,7 +348,7 @@ def main() -> None:
 
     manifest = {str(ep.index): ep.notes for ep in broken if ep.notes}
     (out / "faults.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    print(f"Wrote {out / 'clean'}, {out / 'broken'}" + ("" if args.no_mcap else f", {out / 'broken_mcap'}"))
+    print(f"Wrote {out / 'clean'}, {out / 'broken'}" + ("" if args.no_mcap else f", {out / 'broken_mcap'}") + f", {out / 'robot.urdf'}")
     for idx, notes in manifest.items():
         print(f"  episode {idx:>2}: {'; '.join(notes)}")
 

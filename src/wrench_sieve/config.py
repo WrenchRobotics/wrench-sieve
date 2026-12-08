@@ -11,6 +11,13 @@ Example ``sieve.toml``::
     [checks.frozen_stream]
     max_frozen_seconds = 1.0
 
+    [robot]
+    urdf = "robot.urdf"           # joint limits; relative to this file
+    joint_units = "rad"           # or "deg", if the dataset stores joint angles in degrees
+
+    [checks.joint_limits]
+    limits = { left_gripper = [0.0, 1.0] }   # add to or override the URDF, by joint name
+
     [mcap]
     state_topic = "/joint_states"
     action_topic = "/action"
@@ -54,12 +61,39 @@ DEFAULTS: dict = {
         },
         "short_episode": {"min_seconds": 1.0},
         "video_alignment": {"max_frame_mismatch": 1},
+        "joint_limits": {
+            # Extra or overriding limits by joint name: { name = [lower, upper] }.
+            "limits": {},
+            # How far past a limit a value may go before it is flagged (dataset units).
+            "tolerance": 1e-3,
+        },
+        "action_spikes": {
+            # A spike is a jump of up to ``max_spike_frames`` that comes back. It
+            # counts when it is larger than all of: spike_factor x the joint's
+            # frame-to-frame noise, range_fraction x the joint's usual range
+            # (5th to 95th percentile), and min_jump.
+            "max_spike_frames": 2,
+            "spike_factor": 10.0,
+            "range_fraction": 0.5,
+            "min_jump": 0.05,
+            # Optional hard limit on one step, for any joint (a number) or by
+            # joint name ({ name = limit }). Off by default.
+            "max_step": None,
+        },
+        "embodiment_drift": {
+            # Episodes whose frame rate differs from the usual one by more than
+            # this fraction are flagged.
+            "fps_tolerance": 0.02,
+        },
     },
+    "robot": {"urdf": None, "joint_units": "rad"},
     "mcap": {
         "state_topic": "/joint_states",
         "state_field": "position",
         "action_topic": "/action",
         "action_field": "position",
+        # Field holding the joint names, if the messages carry one (JointState does).
+        "names_field": "name",
         "camera_topics": [],
         "fps": None,
     },
@@ -94,21 +128,37 @@ class Config:
             return cls()
         with open(candidate, "rb") as fh:
             user = tomllib.load(fh)
-        return cls(data=_deep_merge(DEFAULTS, user), path=candidate)
+        config = cls(data=_deep_merge(DEFAULTS, user), path=candidate)
+        urdf = config.robot.get("urdf")
+        if urdf:  # a path in sieve.toml is relative to sieve.toml
+            config.robot["urdf"] = str((candidate.parent / urdf).resolve())
+        return config
 
     def fingerprint(self) -> str:
-        """Hash of the settings that change findings (not report presentation)."""
+        """Hash of the settings that change findings (not report presentation).
+
+        The URDF's contents count too, so editing a joint limit invalidates a
+        report that ``sieve push`` would otherwise reuse.
+        """
         relevant = {k: v for k, v in self.data.items() if k != "report"}
+        urdf = self.robot.get("urdf")
+        if urdf and Path(urdf).is_file():
+            relevant["urdf_sha256"] = hashlib.sha256(Path(urdf).read_bytes()).hexdigest()
         return hashlib.sha256(json.dumps(relevant, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
     def check(self, check_id: str) -> dict:
-        return self.data["checks"].get(check_id, {})
+        """One check's settings, plus the shared ``robot`` section under that key."""
+        return {**self.data["checks"].get(check_id, {}), "robot": self.robot}
 
     def enabled(self, check_id: str) -> bool:
         return check_id not in self.data["checks"]["disabled"]
 
     def severity_override(self, check_id: str) -> str | None:
         return self.data["checks"]["severity"].get(check_id)
+
+    @property
+    def robot(self) -> dict:
+        return self.data["robot"]
 
     @property
     def mcap(self) -> dict:

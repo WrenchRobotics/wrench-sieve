@@ -45,6 +45,17 @@ def _stack(column: pd.Series) -> np.ndarray:
     return np.stack([np.asarray(v, dtype=np.float64) for v in column.to_numpy()])
 
 
+def _names(feature: dict, width: int) -> list[str] | None:
+    """Joint names from info.json: a list, or a dict holding one list (older datasets)."""
+    names = feature.get("names")
+    if isinstance(names, dict):
+        lists = [v for v in names.values() if isinstance(v, list)]
+        names = lists[0] if len(lists) == 1 else None
+    if isinstance(names, list) and len(names) == width and all(isinstance(n, str) for n in names):
+        return list(names)
+    return None
+
+
 def load_lerobot(root: Path) -> Dataset:
     root = Path(root)
     issues: list[str] = []
@@ -110,7 +121,10 @@ def load_lerobot(root: Path) -> Dataset:
             except ValueError as exc:  # ragged rows
                 meta.setdefault("bad_columns", []).append(f"{key}: {exc}")
                 continue
-            streams[key] = Stream(key, StreamKind.NUMERIC, _role_for(key), timestamps, values)
+            streams[key] = Stream(
+                key, StreamKind.NUMERIC, _role_for(key), timestamps, values,
+                names=_names(features[key], values.shape[1]),
+            )
 
         for key in video_keys:
             prefix = f"videos/{key}/"

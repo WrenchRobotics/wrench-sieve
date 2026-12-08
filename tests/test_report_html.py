@@ -13,8 +13,10 @@ def test_check_writes_html_with_replay_links(demo, tmp_path):
     assert main(["check", str(demo / "broken"), "--report-dir", str(tmp_path), "--replay-url", REPLAY, "--quiet"]) == 1
     page = (tmp_path / "report.html").read_text()
     assert page.startswith("<!DOCTYPE html>")
-    assert page.count('<tr data-status="error">') == 4
-    assert page.count('<tr data-status="passed">') == 16
+    assert page.count('<tr data-status="error">') == 5  # incl. episode 18's action spike
+    assert page.count('<tr data-status="passed">') == 15
+    # No URDF was given, so joint_limits shows as skipped.
+    assert '<span class="pill skipped">skipped</span>' in page
     # Episode 4's camera freezes at 1.0 s; its link opens Replay there.
     assert "https://replay.example/?d=broken&amp;ep=4&amp;t=1.00" in page
     assert "Open in Replay" in page

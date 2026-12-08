@@ -7,10 +7,10 @@ Health checks for robot manipulation datasets, by [Wrench Robotics](https://wren
 Sieve finds corrupted, misaligned and broken episodes in a dataset before it reaches the Hugging Face Hub. It reads **LeRobotDataset v3.0** and raw **MCAP** recordings. `sieve check` writes a report; `sieve push` runs the same checks and uploads only what passes.
 
 ```
-$ sieve check demo/broken
-Sieve 0.1.0.dev0  ·  LeRobotDataset v3.0  ·  20 episodes  ·  6 checks
+$ sieve check demo/broken --urdf demo/robot.urdf
+Sieve 0.1.0.dev0  ·  LeRobotDataset v3.0  ·  20 episodes  ·  9 checks
 
-  ✓ 16 passed    ✗ 4 with errors    ! 0 with warnings only
+  ✓ 14 passed    ✗ 6 with errors    ! 0 with warnings only
 
   timestamps  (1 error)
     ✗     ep 9  Gap of 533 ms in data rows at 1.97 s (expected about 33 ms).
@@ -20,6 +20,11 @@ Sieve 0.1.0.dev0  ·  LeRobotDataset v3.0  ·  20 episodes  ·  6 checks
     ✗     ep 4  observation.images.head stopped changing for 2.97 s while the commanded action kept changing.
   video_alignment  (1 error)
     ✗    ep 12  observation.images.head has 155 frames for 185 data rows (30 frames short).
+  joint_limits  (2 errors)
+    ✗    ep 15  left_joint4 in action reaches 3.2, past its upper limit 2.6, for 15 frames from 2.00 s.
+    ✗    ep 18  right_gripper in action reaches 4, past its upper limit 1, for 1 frame from 1.50 s.
+  action_spikes  (1 error)
+    ✗    ep 18  right_gripper in action jumps 4 away from its neighbours for 1 frame at 1.50 s (threshold 0.5).
 ```
 
 ## Install
@@ -41,7 +46,7 @@ and sign in to use it.
 
 ```
 sieve check PATH [--format auto|lerobot|mcap] [--config sieve.toml]
-                 [--report-dir DIR] [--fail-on error|warning] [--jobs N]
+                 [--urdf robot.urdf] [--report-dir DIR] [--fail-on error|warning] [--jobs N]
                  [--replay-url TEMPLATE]
 ```
 
@@ -67,7 +72,7 @@ Placeholders: `{dataset}`, `{episode}`, `{t}` (start, seconds), `{t_end}`, `{che
 ```
 sieve push PATH --repo ORG/NAME [--policy block|exclude|warn]
                 [--revision BRANCH] [--private] [--config sieve.toml]
-                [--fail-on error|warning] [--report-dir DIR] [--dry-run]
+                [--urdf robot.urdf] [--fail-on error|warning] [--report-dir DIR] [--dry-run]
 ```
 
 `sieve push` checks the dataset, applies a policy, and only then uploads it to a Hugging Face dataset repo.
@@ -112,8 +117,15 @@ if not result.uploaded:
 | `frozen_stream` | a camera or state stream that stops changing while the commanded action keeps moving | error |
 | `video_alignment` | video frame counts that don't match the data rows; videos that fail to decode | error |
 | `short_episode` | episodes shorter than a minimum length | warning |
+| `joint_limits` | state or action past a joint's limits, from the URDF or `sieve.toml` | error |
+| `action_spikes` | commanded actions that jump away for a frame or two and come back, typical of teleop glitches; optionally, any step over `max_step` | error |
+| `embodiment_drift` | episodes whose streams, number of joints, joint names or frame rate differ from the other episodes | error |
 
-Planned next: joint limits, action spikes, embodiment drift, self-collision.
+The robot checks (the last three) are errors, so by default they block `sieve push`. Their thresholds are still being tuned on real data; if one is too strict for a dataset, tune it below or lower it with `[checks] severity = { action_spikes = "warning" }`.
+
+**Joint limits need a URDF** (`--urdf`, or `[robot] urdf` in `sieve.toml`) or limits in `sieve.toml`. Without either, the check is listed as skipped in the report and the dataset card. Limits are matched to the dataset by joint name: LeRobot's `names` in `info.json`, or the `name` field of MCAP messages. Names are compared case-insensitively, ignoring a `.pos` or `_position` suffix, so `shoulder_pan.pos` matches the URDF joint `shoulder_pan`. If no name matches, the check is skipped and the report lists both sets of names. Unnamed dimensions are called `dim 0`, `dim 1` and so on, and you can set limits for them in `sieve.toml` under those names.
+
+Planned next: self-collision.
 
 ## Configuration
 
@@ -134,6 +146,24 @@ pixel_tolerance = 0.5     # mean absolute difference, 0-255 scale
 [checks.short_episode]
 min_seconds = 1.0
 
+[robot]
+urdf = "robot.urdf"       # relative to this file
+joint_units = "rad"       # "deg" if the dataset stores joint angles in degrees
+
+[checks.joint_limits]
+limits = { left_gripper = [0.0, 1.0] }   # add to or override the URDF, by joint name
+tolerance = 0.001
+
+[checks.action_spikes]
+max_spike_frames = 2      # a jump that comes back within this many frames is a spike
+spike_factor = 10.0       # ...and is larger than 10x the joint's frame-to-frame noise,
+range_fraction = 0.5      # half the joint's usual range (5th to 95th percentile),
+min_jump = 0.05           # and this
+max_step = 0.5            # optional: any single step over this (or { joint = limit })
+
+[checks.embodiment_drift]
+fps_tolerance = 0.02
+
 [mcap]                    # topic mapping for raw recordings
 state_topic = "/joint_states"
 action_topic = "/action"
@@ -141,7 +171,7 @@ camera_topics = ["/camera/head"]
 fps = 30
 ```
 
-MCAP support in v1 reads JSON-encoded messages. Numeric topics need an array field (default `position`); camera topics use `foxglove.CompressedImage`. ROS 2 (CDR) and Protobuf payloads are not decoded yet.
+MCAP support in v1 reads JSON-encoded messages. Numeric topics need an array field (default `position`) and may name their joints in another (default `name`, as in `JointState`); camera topics use `foxglove.CompressedImage`. ROS 2 (CDR) and Protobuf payloads are not decoded yet.
 
 ## Writing a check
 
@@ -157,7 +187,7 @@ class GripperRange(Check):
         ...  # return a list of self.finding(message, episode=..., t_start=...)
 ```
 
-Checks implement `run_episode` (called per episode, in parallel) and/or `run_dataset` (called once). They read the shared episode model in `wrench_sieve/model.py`, so the same check works on LeRobot and MCAP input.
+Checks implement `run_episode` (called per episode, in parallel), `run_dataset` (called once, before the episodes) and/or `finish` (called once, after them, for checks that compare episodes). A check that has nothing to work with raises `CheckSkipped("reason")` from `run_dataset` or `finish`, and the report lists it as skipped. They read the shared episode model in `wrench_sieve/model.py`, so the same check works on LeRobot and MCAP input.
 
 ## Demo data
 
@@ -165,7 +195,7 @@ Checks implement `run_episode` (called per episode, in parallel) and/or `run_dat
 python scripts/make_demo_dataset.py --out demo
 ```
 
-This writes a clean 20-episode dataset, a copy with six injected faults, and that copy as MCAP recordings. The tests in `tests/` are built from the same data.
+This writes a clean 20-episode dataset, a copy with six injected faults, that copy as MCAP recordings, and `robot.urdf` with the simulated arm's joint limits. Pass `--urdf demo/robot.urdf` to check the LeRobot copies; `demo/broken_mcap/sieve.toml` already points at it. The tests in `tests/` are built from the same data.
 
 | Episode | Injected fault | Caught by |
 | --- | --- | --- |
@@ -173,8 +203,8 @@ This writes a clean 20-episode dataset, a copy with six injected faults, and tha
 | 7 | NaN in one joint of the state | `invalid_values` |
 | 9 | 0.5 s gap in timestamps | `timestamps` |
 | 12 | video ends 30 frames early | `video_alignment` |
-| 15 | joint commanded past its limit | planned: `joint_limits` |
-| 18 | one-step jump in the gripper action | planned: `action_spikes` |
+| 15 | joint commanded past its limit | `joint_limits` |
+| 18 | one-step jump in the gripper action | `action_spikes` (also past the gripper's limit) |
 
 ## Tests
 

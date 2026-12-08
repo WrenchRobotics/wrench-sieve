@@ -43,9 +43,20 @@ class Stream:
     frame_loader: Callable[[], Iterator[tuple[float, np.ndarray | bytes]]] | None = None
     # Number of frames the source says it holds, if it can report that cheaply.
     declared_frames: int | None = None
+    # One name per column of ``values`` (joint names), when the source gives them.
+    names: list[str] | None = None
 
     def __len__(self) -> int:
         return len(self.timestamps)
+
+    @property
+    def width(self) -> int | None:
+        return None if self.values is None else int(self.values.shape[1])
+
+    def dim_name(self, i: int) -> str:
+        if self.names and i < len(self.names):
+            return self.names[i]
+        return f"dim {i}"
 
 
 @dataclass

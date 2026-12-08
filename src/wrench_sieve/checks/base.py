@@ -3,9 +3,13 @@
 A check is a class with an ``id``, a default severity, and one or both of:
 
 * ``run_episode(episode, cfg)`` - called once per episode, in parallel;
-* ``run_dataset(dataset, cfg)`` - called once, for cross-episode properties.
+* ``run_dataset(dataset, cfg)`` - called once, before any episode;
+* ``finish(dataset, cfg)`` - called once, after every episode, for checks that
+  compare episodes with each other.
 
-Both return a list of ``Finding``. Decorate a subclass with ``@register`` and
+All three return a list of ``Finding``. A check that cannot run on this dataset
+(for example, joint limits without a URDF) raises ``CheckSkipped`` from
+``run_dataset`` or ``finish``; the report lists it as skipped, with the reason. Decorate a subclass with ``@register`` and
 it runs automatically; turn it off with ``[checks] disabled = ["<id>"]``.
 """
 
@@ -25,6 +29,10 @@ def register(cls: type["Check"]) -> type["Check"]:
     return cls
 
 
+class CheckSkipped(Exception):
+    """Raised by a check that has nothing to work with on this dataset."""
+
+
 class Check:
     id: ClassVar[str]
     title: ClassVar[str]
@@ -41,4 +49,7 @@ class Check:
         return []
 
     def run_dataset(self, dataset: Dataset, cfg: dict) -> list[Finding]:
+        return []
+
+    def finish(self, dataset: Dataset, cfg: dict) -> list[Finding]:
         return []

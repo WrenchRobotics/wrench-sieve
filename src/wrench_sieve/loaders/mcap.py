@@ -58,6 +58,7 @@ def load_mcap(root: Path, config: Config) -> Dataset:
         path = files[idx]
         numeric: dict[str, tuple[list[int], list[list[float]]]] = {t: ([], []) for t in roles}
         images: dict[str, tuple[list[int], list[bytes]]] = {t: ([], []) for t in cfg["camera_topics"]}
+        names: dict[str, list[str]] = {}
         meta: dict = {"bad_messages": 0, "topics": {}}
         with open(path, "rb") as fh:
             reader = make_reader(fh)
@@ -83,6 +84,10 @@ def load_mcap(root: Path, config: Config) -> Dataset:
                         continue
                     numeric[channel.topic][0].append(message.log_time)
                     numeric[channel.topic][1].append(vec)
+                    if channel.topic not in names:
+                        found = payload.get(cfg.get("names_field") or "name")
+                        if isinstance(found, list) and all(isinstance(n, str) for n in found):
+                            names[channel.topic] = found
                 else:
                     raw = payload.get("data", "")
                     blob = base64.b64decode(raw) if isinstance(raw, str) else bytes(raw)
@@ -103,8 +108,10 @@ def load_mcap(root: Path, config: Config) -> Dataset:
                 continue
             if values.ndim == 1:
                 values = values.reshape(-1, 1)
+            topic_names = names.get(topic)
             streams[topic] = Stream(
-                topic, StreamKind.NUMERIC, roles[topic][0], (np.asarray(ts) - t0) / 1e9, values
+                topic, StreamKind.NUMERIC, roles[topic][0], (np.asarray(ts) - t0) / 1e9, values,
+                names=topic_names if topic_names and len(topic_names) == values.shape[1] else None,
             )
         for topic, (ts, hashes) in images.items():
             if not ts:
